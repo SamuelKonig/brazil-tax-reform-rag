@@ -10,8 +10,13 @@ Brazil is replacing PIS, COFINS, ICMS, ISS and part of IPI with a dual VAT (IBS 
 
 ## Roadmap
 
-- [x] **Legal parser**: Planalto HTML → article-level chunks with hierarchy (Livro › Título › Capítulo › Seção), revoked text removed, long articles split with the caput repeated
-- [ ] Corpus: LC 214/2025, EC 132/2023, NF-e technical notes, author's SAP MM notes
+- [x] **Legal parser**: Planalto pages (HTML or copied text) → article-level chunks with hierarchy (Livro › Título › Capítulo › Seção)
+  - resolves superseded wording in plain-text copies using the "(Redação dada …)" notes, drops vetoed and revoked provisions
+  - keeps amendment history as metadata (`amended_by: ["LC 227/2026"]`)
+  - quoted amendments to other laws become their own citable chunks, e.g. *EC 132/2023, art. 1 (amending Constituição Federal, art. 156-A)*
+  - long articles split with the caput repeated
+- [x] **Corpus v1**: LC 214/2025 (all 544 articles minus 4 vetoed, plus 87 amended provisions of other laws) and EC 132/2023, 836 chunks in total, with tests that check coverage
+- [ ] Corpus v2: NF-e technical notes and the author's SAP MM notes
 - [ ] Hybrid retrieval: BM25 (exact references like "art. 26") + embeddings, with reranking
 - [ ] Answer generation with mandatory citations and "not found" behaviour, provider-agnostic (OpenAI / Anthropic)
 - [ ] Expert-written evaluation set: retrieval recall@k, faithfulness, citation accuracy

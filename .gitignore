@@ -6,6 +6,7 @@ __pycache__/
 .env
 data/raw/*
 !data/raw/README.md
+!data/raw/*.txt
 data/processed/*
 !data/processed/.gitkeep
 .idea/

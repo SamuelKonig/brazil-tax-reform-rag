@@ -58,3 +58,79 @@ def test_chunk_dict_roundtrip():
     d = chunks()[0].to_dict()
     assert d["citation"] == "LC-EXEMPLO, art. 1"
     assert isinstance(Chunk(**{k: d[k] for k in ("doc_id", "article", "text")}), Chunk)
+
+
+# ── plain-text copies from planalto.gov.br ─────────────────────────────────
+
+PLAIN = """LIVRO I
+DO IMPOSTO DE EXEMPLO
+CAPÍTULO I
+DISPOSIÇÕES GERAIS
+Art. 1º Texto do caput.
+§ 1º Redação antiga do parágrafo.
+I - inciso antigo;
+II - outro inciso antigo.
+§ 1º Redação nova do parágrafo.     (Redação dada pela Lei Complementar nº 227, de 2026)
+I - inciso novo.     (Incluído pela Lei Complementar nº 227, de 2026)
+§ 2º (Revogado).      (Redação dada pela Lei Complementar nº 227, de 2026)
+§ 3º Parágrafo mantido.
+Art. 2º Redação antiga do artigo inteiro.
+Parágrafo único. Parágrafo antigo.
+Art. 2º Redação nova do artigo inteiro.     (Redação dada pela Lei Complementar nº 227, de 2026)
+Art. 3º (VETADO).       Produção de efeitos
+Art. 4º A Lei nº 5.172, de 25 de outubro de 1966, passa a vigorar com as seguintes alterações:
+“Art. 9º ..............................................................
+§ 3º Novo parágrafo da lei alterada.” (NR)
+“Art. 44. Novo artigo da lei alterada.”
+Art. 5º Último artigo.
+"""
+
+
+def plain_chunks():
+    from taxrag.legal_parser import text_to_lines
+
+    return parse_lines(text_to_lines(PLAIN), doc_id="LC 1/2026")
+
+
+def by_id():
+    return {c.chunk_id: c for c in plain_chunks()}
+
+
+def test_plain_text_keeps_only_wording_in_force():
+    art1 = by_id()["LC 1/2026:art1"]
+    assert "Redação nova do parágrafo" in art1.text
+    assert "antig" not in art1.text  # old § 1º and its old incisos removed
+    assert "I - inciso novo." in art1.text
+    assert "§ 2º" not in art1.text  # revoked
+    assert "§ 3º Parágrafo mantido." in art1.text
+    assert "Redação dada" not in art1.text
+    assert art1.amended_by == ["LC 227/2026"]
+
+
+def test_rewritten_article_replaces_old_one():
+    art2 = by_id()["LC 1/2026:art2"]
+    assert art2.text == "Art. 2º Redação nova do artigo inteiro."
+
+
+def test_vetoed_article_is_dropped():
+    assert "LC 1/2026:art3" not in by_id()
+
+
+def test_quoted_amendments_become_citable_chunks():
+    chunks = by_id()
+    nested = chunks["LC 1/2026:art4>art44"]
+    assert nested.citation == "LC 1/2026, art. 4 (amending Lei nº 5.172, de 25 de outubro de 1966, art. 44)"
+    assert "LC 1/2026:art4>art9" in chunks
+    assert "LC 1/2026:art5" in chunks
+
+
+def test_unquoted_article_inside_amendment_block():
+    lines = [
+        "Art. 1º A Constituição Federal passa a vigorar com as seguintes alterações:",
+        '"Seção V-A',
+        "Do Imposto Compartilhado",
+        "Art. 156-A. Lei complementar instituirá imposto.",
+        "Art. 2º Segundo artigo da emenda.",
+    ]
+    ids = [c.chunk_id for c in parse_lines(lines, doc_id="EC 1/2023")]
+    assert ids == ["EC 1/2023:art1", "EC 1/2023:art1>art156-A", "EC 1/2023:art2"]

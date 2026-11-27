@@ -3,7 +3,7 @@
 Usage:
     python -m taxrag.ingest            # reads data/raw/, writes data/processed/chunks.jsonl
 
-Raw files are not committed. See data/raw/README.md for how to download them.
+Official texts live in data/raw/ (see data/raw/README.md for how to refresh them).
 """
 
 from __future__ import annotations
@@ -21,15 +21,15 @@ OUT_FILE = ROOT / "data" / "processed" / "chunks.jsonl"
 SOURCES = [
     {
         "doc_id": "LC 214/2025",
-        "file": "lcp214.htm",
+        "file": "lcp214.txt",
         "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
-        "version": "",
+        "version": "2026-11-27",  # compiled text incl. LC 227/2026 and LC 235/2026
     },
     {
         "doc_id": "EC 132/2023",
-        "file": "emc132.htm",
+        "file": "emc132.txt",
         "url": "https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm",
-        "version": "",
+        "version": "2026-11-27",
     },
 ]
 
