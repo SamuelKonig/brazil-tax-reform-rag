@@ -46,3 +46,12 @@ def test_lc214_split_payment_article(lc214):
     assert "split payment" in art31.text
     assert "compreenderão a vinculação" not in art31.text  # superseded wording removed
     assert "LC 227/2026" in art31.amended_by
+
+
+def test_lc214_annexes(lc214):
+    annexes = {c.annex for c in lc214 if c.annex}
+    assert len(annexes) == 23
+    annex1 = [c for c in lc214 if c.annex == "I"]
+    assert any("Arroz" in c.text for c in annex1)
+    art544 = next(c for c in lc214 if c.article == "544" and not c.amends_article)
+    assert "ANEXO" not in art544.text

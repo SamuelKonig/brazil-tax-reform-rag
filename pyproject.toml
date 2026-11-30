@@ -6,10 +6,13 @@ requires-python = ">=3.11"
 dependencies = [
   "beautifulsoup4>=4.12",
   "lxml>=5.0",
+  "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+local = ["sentence-transformers>=3.0"]   # offline embeddings (e.g. BAAI/bge-m3)
+openai = ["openai>=1.40"]                # OpenAI embeddings / generation
 
 [build-system]
 requires = ["setuptools>=68"]

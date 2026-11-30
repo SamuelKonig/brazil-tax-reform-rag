@@ -134,3 +134,29 @@ def test_unquoted_article_inside_amendment_block():
     ]
     ids = [c.chunk_id for c in parse_lines(lines, doc_id="EC 1/2023")]
     assert ids == ["EC 1/2023:art1", "EC 1/2023:art1>art156-A", "EC 1/2023:art2"]
+
+
+def test_annexes_become_their_own_chunks_and_signatures_are_dropped():
+    lines = [
+        "Art. 1º Ficam reduzidas a zero as alíquotas dos produtos do Anexo I.",
+        "Art. 2º Esta Lei entra em vigor na data de sua publicação.",
+        "Brasília, 16 de janeiro de 2025; 204º da Independência.",
+        "FULANO DE TAL",
+        "ANEXO I",
+        "PRODUTOS COM ALÍQUOTA ZERO",
+        "1",
+        "Arroz do código 1006.40.00 da NCM/SH",
+        "ANEXO II",
+        "OUTRA TABELA",
+        "(Lei Complementar nº 123, de 2006)",
+        "ANEXO I",  # nested annex of another law: content, not a new top-level annex
+        "Faixa 1",
+    ]
+    chunks = {c.chunk_id: c for c in parse_lines(lines, doc_id="LC 9/2025")}
+    assert chunks["LC 9/2025:art2"].text == "Art. 2º Esta Lei entra em vigor na data de sua publicação."
+    annex1 = chunks["LC 9/2025:anexoI"]
+    assert annex1.citation == "LC 9/2025, Anexo I"
+    assert "1 - Arroz do código 1006.40.00" in annex1.text
+    annex2 = chunks["LC 9/2025:anexoII"]
+    assert "ANEXO I\nFaixa 1" in annex2.text
+    assert not any("FULANO" in c.text for c in chunks.values())

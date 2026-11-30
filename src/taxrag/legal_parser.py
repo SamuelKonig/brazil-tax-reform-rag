@@ -57,6 +57,9 @@ TRAILING_NOTE_RE = re.compile(r"\s*(Produ[çc][ãa]o de efeitos|Vig[êe]ncia)\s*
 AMENDING_LAW_RE = re.compile(r"pel[ao]\s+(Lei Complementar|Lei|Emenda Constitucional|Medida Provisória)\s+n[ºo°]\s*([\d\.]+),\s*de\s+(\d{4})", re.IGNORECASE)
 DROPPED_RE = re.compile(r"\((VETAD[OA]|Revogad[oa][^)]*)\)\s*[\.;]?\s*$", re.IGNORECASE)
 DOTS_RE = re.compile(r"\.{5,}")
+ANNEX_RE = re.compile(r"^ANEXO\s+([IVXLC]+)\s*$")
+END_OF_BODY_RE = re.compile(r"^Bras[íi]lia,\s")
+ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 AMENDS_TARGET_RE = re.compile(r"^(?:A|O|As|Os)?\s*(.+?),?\s+passa(?:m)?\s+a\s+vigorar", re.IGNORECASE)
 
 ABBREV = {"Lei Complementar": "LC", "Emenda Constitucional": "EC", "Lei": "Lei", "Medida Provisória": "MP"}
@@ -74,15 +77,20 @@ class Chunk:
     amended_by: list[str] = field(default_factory=list)
     amends: str = ""  # target law when this chunk is a quoted amendment
     amends_article: str = ""
+    annex: str = ""  # roman numeral when the chunk is an annex (table) of the law
 
     @property
     def chunk_id(self) -> str:
+        if self.annex:
+            return f"{self.doc_id}:anexo{self.annex}" + (f"#p{self.part}" if self.part else "")
         nested = f">art{self.amends_article}" if self.amends_article else ""
         suffix = f"#p{self.part}" if self.part else ""
         return f"{self.doc_id}:art{self.article}{nested}{suffix}"
 
     @property
     def citation(self) -> str:
+        if self.annex:
+            return f"{self.doc_id}, Anexo {self.annex}"
         base = f"{self.doc_id}, art. {self.article}"
         if self.amends_article:
             return f"{base} (amending {self.amends}, art. {self.amends_article})"
@@ -99,6 +107,7 @@ class Chunk:
             "amended_by": self.amended_by,
             "amends": self.amends,
             "amends_article": self.amends_article,
+            "annex": self.annex,
             "text": self.text,
             "source_url": self.source_url,
             "version": self.version,
@@ -188,6 +197,49 @@ def clean_lines(lines: list[str]) -> list[tuple[str, list[str]]]:
 
 # ── lines → chunks ─────────────────────────────────────────────────────────
 
+def _roman(numeral: str) -> int:
+    total = 0
+    for a, b in zip(numeral, numeral[1:] + " "):
+        v = ROMAN[a]
+        total += -v if b != " " and ROMAN.get(b, 0) > v else v
+    return total
+
+
+def _annex_chunks(doc_id: str, numeral: str, lines: list[str], source_url: str, version: str,
+                  max_chars: int = 1500) -> list[Chunk]:
+    """Annexes are tables (NCM codes, product lists). Rows copied from the page come as
+    "1" / "Arroz ..." pairs; they are joined into "1 - Arroz ..." and grouped into
+    chunks of at most `max_chars`, each starting with the annex title."""
+    rows: list[str] = []
+    i = 0
+    while i < len(lines):
+        if re.fullmatch(r"\d{1,3}", lines[i]) and i + 1 < len(lines):
+            rows.append(f"{lines[i]} - {lines[i + 1]}")
+            i += 2
+        else:
+            rows.append(lines[i])
+            i += 1
+    title = rows[0] if rows else ""
+    header = f"ANEXO {numeral} - {title}".strip(" -")
+    body = rows[1:]
+    parts: list[list[str]] = []
+    buf: list[str] = []
+    for row in body:
+        if buf and sum(len(x) for x in buf) + len(row) > max_chars:
+            parts.append(buf)
+            buf = []
+        buf.append(row)
+    if buf or not parts:
+        parts.append(buf)
+    many = len(parts) > 1
+    return [
+        Chunk(doc_id=doc_id, article="", annex=numeral, text="\n".join([header, *p]),
+              hierarchy={"anexo": header}, part=(n + 1) if many else 0,
+              source_url=source_url, version=version)
+        for n, p in enumerate(parts)
+    ]
+
+
 def _art_number(match: re.Match) -> int:
     return int(match.group(1).replace(".", ""))
 
@@ -205,6 +257,8 @@ def parse_lines(lines: list[str], doc_id: str, source_url: str = "", version: st
     host: Chunk | None = None  # article whose caput introduces quoted amendments
     skip_article = False
     last_main = 0
+    in_signature = False  # between "Brasília, ..." and the first annex
+    annexes: list[tuple[str, list[str]]] = []
 
     def flush():
         if current and current.text:
@@ -217,6 +271,24 @@ def parse_lines(lines: list[str], doc_id: str, source_url: str = "", version: st
             chunks.extend(_split_long(current, max_chars))
 
     for line, laws in clean_lines(lines):
+        annex = ANNEX_RE.match(line)
+        if annex and _roman(annex.group(1)) == len(annexes) + 1:
+            # Top-level annexes are numbered in sequence; "ANEXO I" inside annex XVIII
+            # (a replaced annex of another law) does not match and stays as content.
+            flush()
+            current, host = None, None
+            annexes.append((annex.group(1), []))
+            continue
+        if annexes:
+            annexes[-1][1].append(line)
+            continue
+        if in_signature:
+            continue
+        if END_OF_BODY_RE.match(line):
+            flush()  # signatures follow; they are not part of the last article
+            current, host, in_signature = None, None, True
+            continue
+
         if line == "__DROPPED_ARTICLE__":
             flush()
             current, host, skip_article = None, None, True
@@ -274,6 +346,8 @@ def parse_lines(lines: list[str], doc_id: str, source_url: str = "", version: st
                     current.amended_by.append(law)
 
     flush()
+    for numeral, annex_lines in annexes:
+        chunks.extend(_annex_chunks(doc_id, numeral, annex_lines, source_url, version))
     return chunks
 
 

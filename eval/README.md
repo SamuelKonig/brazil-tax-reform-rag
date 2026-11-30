@@ -19,3 +19,8 @@
 
 Planned metrics: retrieval recall@k on `sources`, answer faithfulness, citation accuracy and
 correct refusal on `partial_or_refuse` items.
+
+## Changelog
+
+- 2026-11-30: q004 sources completed with LC 214/2025, art. 344 (2027–2028 IBS rates), found while reviewing
+  retrieval misses and verified against the legal text.
