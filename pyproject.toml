@@ -13,6 +13,7 @@ dependencies = [
 dev = ["pytest>=8.0"]
 local = ["sentence-transformers>=3.0"]   # offline embeddings (e.g. BAAI/bge-m3)
 openai = ["openai>=1.40"]                # OpenAI embeddings / generation
+anthropic = ["anthropic>=0.40"]          # Claude generation
 
 [build-system]
 requires = ["setuptools>=68"]

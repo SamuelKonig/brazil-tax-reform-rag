@@ -19,8 +19,9 @@ Brazil is replacing PIS, COFINS, ICMS, ISS and part of IPI with a dual VAT (IBS 
 - [x] **Corpus v1**: LC 214/2025 (all 544 articles minus 4 vetoed, 87 amended provisions of other laws, 23 annexes) and EC 132/2023: 876 chunks, with tests that check coverage
 - [x] **Retrieval**: exact-reference lookup + BM25 + dense embeddings, fused with Reciprocal Rank Fusion
 - [x] **Evaluation set v0**: 12 questions drawn from the most recurring public FAQ topics, including a trap question with no single answer in the law (in expert review)
-- [ ] Dense retrieval results (`local:BAAI/bge-m3` and `openai:text-embedding-3-small`) and a cross-encoder reranker
-- [ ] Answer generation with mandatory citations and "not found" behaviour, provider-agnostic (OpenAI / Anthropic)
+- [x] **Answer generation** with mandatory citations, citation validation in code and "partial" / "not found" behaviour, provider-agnostic (Gemini / OpenAI / Anthropic)
+- [x] **Answer evaluation**: answered rate, citation validity and hit, correctness and groundedness (LLM judge), trap handling
+- [ ] First results with Gemini (free tier), dense retrieval and a cross-encoder reranker
 - [ ] Corpus v2: NF-e technical notes and the author's SAP MM notes
 - [ ] FastAPI service and a simple UI
 
@@ -49,6 +50,29 @@ query ──► reference parser ── "art. 31 da LC 214", "anexo I", "art. 12
 
 Lexical retrieval misses questions phrased differently from the law ("which taxes does the reform **create**" vs. "ficam **instituídos**"). That is the gap dense retrieval is meant to close. With only 12 questions the numbers are a smoke test, not a benchmark; the set will grow before any tuning.
 
+## Answering
+
+```
+question ─► retriever (top 6) ─► [S1] LC 214/2025, art. 343 …  ─► LLM ─► {"status", "answer", "sources": ["S1"]}
+                                  [S2] LC 214/2025, art. 346 …                       │
+                                                                     citation check in code
+                                                                     (invented ids dropped,
+                                                                      uncited answers rejected)
+```
+
+The model sees only numbered provisions and must cite them. Three statuses (`answered`, `partial`,
+`not_found`) let it say what the law does *not* settle. That is the point of the trap question q012,
+the "standard rate" the press quotes but the law does not fix.
+
+```bash
+python -m taxrag.llm --list-models          # which Gemini models your key can use
+python -m taxrag.answer "Quais são as alíquotas do IBS e da CBS em 2026?"
+python -m taxrag.eval_answers --sleep 6     # full evaluation; results saved in eval/results/
+```
+
+The judge in `eval_answers` is an LLM (same provider unless `--judge-provider` is set). It is a fast proxy
+with a known self-preference bias, so its verdicts are saved next to each answer for manual review.
+
 ## Project layout
 
 ```
@@ -56,6 +80,9 @@ src/taxrag/legal_parser.py   # legislation → citable chunks (articles, amendme
 src/taxrag/ingest.py         # builds data/processed/chunks.jsonl
 src/taxrag/retrieval/        # text normalization, BM25, references, dense, hybrid (RRF)
 src/taxrag/eval_retrieval.py # hit@k / MRR against eval/questions.jsonl
+src/taxrag/llm.py            # Gemini (REST, stdlib) / OpenAI / Anthropic behind one interface
+src/taxrag/answer.py         # grounded answers with validated citations
+src/taxrag/eval_answers.py   # end-to-end answer evaluation with an LLM judge
 data/raw/                    # official texts (public domain), versioned
 notes/                       # original domain notes on SAP procurement impact
 eval/                        # expert-written question set
@@ -65,13 +92,15 @@ tests/                       # pytest, runs in CI
 ## Quick start
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
+copy .env.example .env   # (cp on Linux/macOS) then add your API key
 pytest -q
 python -m taxrag.ingest                 # rebuild the corpus from data/raw/
 python -m taxrag.eval_retrieval         # lexical retrieval metrics
 
 # dense retrieval (pick one)
+python -m taxrag.eval_retrieval --dense gemini:gemini-embedding-001     # free tier, needs GEMINI_API_KEY
 pip install -e ".[local]"  && python -m taxrag.eval_retrieval --dense local:BAAI/bge-m3
 pip install -e ".[openai]" && OPENAI_API_KEY=... python -m taxrag.eval_retrieval --dense openai:text-embedding-3-small
 ```

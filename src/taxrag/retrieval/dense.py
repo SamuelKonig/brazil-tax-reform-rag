@@ -5,6 +5,8 @@ Backends:
                        (default: local:BAAI/bge-m3, multilingual, good with Portuguese)
   * "openai:<model>" - OpenAI embeddings API (e.g. openai:text-embedding-3-small),
                        needs OPENAI_API_KEY in the environment / .env
+  * "gemini:<model>" - Gemini embeddings API (default gemini:gemini-embedding-001),
+                       needs GEMINI_API_KEY; works on the free tier
 
 Embeddings are cached in data/processed/ so the corpus is only embedded once.
 """
@@ -19,6 +21,7 @@ from typing import Protocol
 
 import numpy as np
 
+from .. import config  # noqa: F401  (loads .env)
 from .bm25 import chunk_document
 
 CACHE_DIR = Path(__file__).resolve().parents[3] / "data" / "processed"
@@ -58,6 +61,28 @@ class OpenAIEmbedder:
         return vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
 
 
+class GeminiEmbedder:
+    """Gemini embeddings through the REST API (free tier works; mind the rate limits)."""
+
+    def __init__(self, model: str = "gemini-embedding-001"):
+        self.name = f"gemini:{model}"
+        self.model = model
+
+    def embed(self, texts: list[str], is_query: bool = False) -> np.ndarray:
+        from ..llm import _gemini_request, with_retries
+
+        task = "RETRIEVAL_QUERY" if is_query else "RETRIEVAL_DOCUMENT"
+        out = []
+        for i in range(0, len(texts), 50):
+            batch = texts[i : i + 50]
+            payload = {"requests": [{"model": f"models/{self.model}", "taskType": task,
+                                     "content": {"parts": [{"text": t}]}} for t in batch]}
+            resp = with_retries(lambda: _gemini_request(f"models/{self.model}:batchEmbedContents", payload))
+            out.extend(e["values"] for e in resp["embeddings"])
+        vecs = np.asarray(out, dtype=np.float32)
+        return vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+
+
 def make_embedder(spec: str | None = None) -> Embedder:
     spec = spec or os.getenv("EMBEDDINGS", "local:BAAI/bge-m3")
     backend, _, model = spec.partition(":")
@@ -65,6 +90,8 @@ def make_embedder(spec: str | None = None) -> Embedder:
         return LocalEmbedder(model or "BAAI/bge-m3")
     if backend == "openai":
         return OpenAIEmbedder(model or "text-embedding-3-small")
+    if backend == "gemini":
+        return GeminiEmbedder(model or "gemini-embedding-001")
     raise ValueError(f"Unknown embeddings backend: {spec}")
 
 
