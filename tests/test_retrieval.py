@@ -53,6 +53,6 @@ def test_annex_is_retrievable_for_product_questions(retriever):
 
 
 def test_lexical_baseline_does_not_regress(retriever):
-    questions = [json.loads(l) for l in (ROOT / "eval" / "questions.jsonl").read_text().splitlines() if l]
+    questions = [json.loads(l) for l in (ROOT / "eval" / "questions.jsonl").read_text(encoding="utf-8").splitlines() if l]
     summary = evaluate(retriever, questions)["summary"]
     assert summary["hit@5"] >= 0.5, summary
