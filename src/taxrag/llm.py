@@ -49,7 +49,9 @@ def with_retries(fn, attempts: int = 5, base_wait: float = 8.0):
         except RateLimited:
             if i == attempts - 1:
                 raise
-            time.sleep(base_wait * (i + 1))
+            wait = base_wait * (i + 1)
+            print(f"\n  rate limit reached (free tier); waiting {wait:.0f}s and retrying...", flush=True)
+            time.sleep(wait)
 
 
 # ── Gemini (REST, standard library) ────────────────────────────────────────

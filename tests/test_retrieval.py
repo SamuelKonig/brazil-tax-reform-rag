@@ -64,3 +64,37 @@ def test_make_retriever_is_lexical_without_embeddings():
     r = make_retriever(load_chunks(), embeddings="none")
     assert r.dense is None
     assert r.search("art. 31 da LC 214", k=1)[0].citation == "LC 214/2025, art. 31"
+
+
+def test_dense_index_caches_and_resumes(tmp_path):
+    import numpy as np
+
+    from taxrag.retrieval.dense import DenseIndex
+
+    class FlakyEmbedder:
+        name = "fake:emb"
+
+        def __init__(self, fail_after=None):
+            self.fail_after = fail_after
+            self.calls = 0
+
+        def embed(self, texts, is_query=False, on_batch=None):
+            vecs = []
+            for i, t in enumerate(texts):
+                if self.fail_after is not None and self.calls >= self.fail_after:
+                    raise RuntimeError("quota")
+                self.calls += 1
+                v = [float(len(t) % 7 + 1), float(i % 3 + 1)]
+                vecs.append(v)
+                if on_batch:
+                    on_batch(i + 1, len(texts), [v])
+            return np.asarray(vecs, dtype=np.float32)
+
+    chunks = load_chunks()[:5]
+    with pytest.raises(RuntimeError):
+        DenseIndex(chunks, FlakyEmbedder(fail_after=3), cache_dir=tmp_path, verbose=False)
+    assert len(list(tmp_path.glob("*.partial.jsonl"))) == 1  # 3 vectors kept
+    resumed = FlakyEmbedder()
+    idx = DenseIndex(chunks, resumed, cache_dir=tmp_path, verbose=False)
+    assert resumed.calls == 2 and idx.vectors.shape == (5, 2)  # only the missing 2 embedded
+    assert list(tmp_path.glob("*.npy")) and not list(tmp_path.glob("*.partial.jsonl"))
