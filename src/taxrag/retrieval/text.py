@@ -15,7 +15,8 @@ import unicodedata
 STOPWORDS = set(
     """a ao aos as à às com como da das de do dos e é em entre essa esse esta este isso já la lhe
     mais mas na nas nem no nos o os ou para pela pelas pelo pelos por qual quais que quando se
-    sem ser sera seu sua suas seus so sobre também tem um uma umas uns vai vao the of and""".split()
+    sem ser sera serao sao foi era esta estao seu sua suas seus so sobre tambem tem um uma umas
+    uns vai vao the of and""".split()
 )
 
 # Plain-language and English terms people use, mapped to the vocabulary of the law.

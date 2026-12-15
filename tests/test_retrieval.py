@@ -56,3 +56,11 @@ def test_lexical_baseline_does_not_regress(retriever):
     questions = [json.loads(l) for l in (ROOT / "eval" / "questions.jsonl").read_text(encoding="utf-8").splitlines() if l]
     summary = evaluate(retriever, questions)["summary"]
     assert summary["hit@5"] >= 0.5, summary
+
+
+def test_make_retriever_is_lexical_without_embeddings():
+    from taxrag.retrieval import make_retriever
+
+    r = make_retriever(load_chunks(), embeddings="none")
+    assert r.dense is None
+    assert r.search("art. 31 da LC 214", k=1)[0].citation == "LC 214/2025, art. 31"

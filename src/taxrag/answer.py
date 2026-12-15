@@ -20,7 +20,7 @@ import argparse
 from dataclasses import dataclass, field
 
 from .llm import LLM, make_llm, parse_json
-from .retrieval import Hit, HybridRetriever, load_chunks
+from .retrieval import Hit, HybridRetriever, make_retriever
 
 MAX_SOURCE_CHARS = 2500
 
@@ -71,8 +71,8 @@ def build_prompt(question: str, hits: list[Hit]) -> str:
 
 
 class Answerer:
-    def __init__(self, retriever: HybridRetriever | None = None, llm: LLM | None = None, k: int = 6):
-        self.retriever = retriever or HybridRetriever(load_chunks())
+    def __init__(self, retriever: HybridRetriever | None = None, llm: LLM | None = None, k: int = 8):
+        self.retriever = retriever or make_retriever()
         self.llm = llm or make_llm()
         self.k = k
 
@@ -101,9 +101,12 @@ class Answerer:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ask a question about the tax reform")
     parser.add_argument("question")
-    parser.add_argument("-k", type=int, default=6, help="number of provisions given to the model")
+    parser.add_argument("-k", type=int, default=8, help="number of provisions given to the model")
     args = parser.parse_args()
-    ans = Answerer(k=args.k).ask(args.question)
+    answerer = Answerer(k=args.k)
+    mode = "hybrid (BM25 + dense)" if answerer.retriever.dense is not None else "lexical only"
+    print(f"Retrieval: {mode} | model: {answerer.llm.name}\n")
+    ans = answerer.ask(args.question)
     print(f"[{ans.status}] {ans.text}\n")
     for c in ans.citations:
         print(f"  - {c}")

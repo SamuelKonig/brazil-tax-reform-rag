@@ -38,7 +38,7 @@ def evaluate(retriever: HybridRetriever, questions: list[dict], max_k: int = 10)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--dense", default=None, help="embeddings backend, e.g. local:BAAI/bge-m3")
+    parser.add_argument("--dense", default=None, help="embeddings backend, e.g. gemini:gemini-embedding-001 (default: lexical only)")
     parser.add_argument("--no-glossary", action="store_true")
     parser.add_argument("--json", action="store_true", help="print full JSON report")
     args = parser.parse_args()

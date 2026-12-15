@@ -106,7 +106,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ids", nargs="*", help="only these question ids")
     parser.add_argument("--sleep", type=float, default=4.0, help="seconds between API calls (free tiers)")
-    parser.add_argument("-k", type=int, default=6)
+    parser.add_argument("-k", type=int, default=8)
     parser.add_argument("--judge-provider", default=None)
     parser.add_argument("--judge-model", default=None)
     args = parser.parse_args()
@@ -117,9 +117,10 @@ def main() -> None:
     answerer = Answerer(k=args.k)
     judge_llm = make_llm(args.judge_provider, args.judge_model) if (args.judge_provider or args.judge_model) else answerer.llm
 
-    print(f"Model: {answerer.llm.name} | judge: {judge_llm.name} | questions: {len(questions)} | k={args.k}")
+    mode = answerer.retriever.dense.embedder.name if answerer.retriever.dense is not None else "lexical only"
+    print(f"Model: {answerer.llm.name} | judge: {judge_llm.name} | retrieval: {mode} | questions: {len(questions)} | k={args.k}")
     report = run(answerer, judge_llm, questions, sleep=args.sleep)
-    report["meta"] = {"model": answerer.llm.name, "judge": judge_llm.name, "k": args.k,
+    report["meta"] = {"model": answerer.llm.name, "judge": judge_llm.name, "k": args.k, "retrieval": mode,
                       "date": dt.date.today().isoformat()}
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

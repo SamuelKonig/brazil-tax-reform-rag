@@ -59,6 +59,21 @@ def prior(chunk: dict) -> float:
     return 1.0
 
 
+def make_retriever(chunks: list[dict] | None = None, embeddings: str | None = None) -> "HybridRetriever":
+    """Retriever configured from the environment: dense search is added when
+    EMBEDDINGS is set (e.g. gemini:gemini-embedding-001), lexical only otherwise."""
+    from ..config import env
+
+    chunks = chunks if chunks is not None else load_chunks()
+    spec = embeddings if embeddings is not None else env("EMBEDDINGS")
+    dense = None
+    if spec and spec.lower() != "none":
+        from .dense import DenseIndex, make_embedder
+
+        dense = DenseIndex(chunks, make_embedder(spec))
+    return HybridRetriever(chunks, dense=dense)
+
+
 class HybridRetriever:
     def __init__(self, chunks: list[dict], dense=None, use_glossary: bool = True, candidates: int = 30):
         self.chunks = chunks
