@@ -134,3 +134,10 @@ class _ctx:
 
     def __exit__(self, *a):
         return False
+
+
+def test_source_ids_in_answer_text_become_legal_citations(retriever):
+    fake = FakeLLM([{"status": "answered", "answer": "CBS de 0,9% [S1]. IBS de 0,1% (S2, S9).", "sources": ["S1", "S2"]}])
+    ans = Answerer(retriever, fake, k=3).ask("Quais são as alíquotas do IBS e da CBS em 2026?")
+    h = ans.context
+    assert ans.text == f"CBS de 0,9% ({h[0].citation}). IBS de 0,1% ({h[1].citation})."

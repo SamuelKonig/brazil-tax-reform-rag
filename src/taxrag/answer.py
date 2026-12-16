@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 from dataclasses import dataclass, field
 
 from .llm import LLM, make_llm, parse_json
@@ -70,6 +71,23 @@ def build_prompt(question: str, hits: list[Hit]) -> str:
     return "Sources:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
 
 
+SOURCE_REF_RE = re.compile(r"[\[\(]\s*(S\d+(?:\s*[,;e]\s*S\d+)*)\s*[\]\)]", re.IGNORECASE)
+
+
+def replace_source_ids(text: str, hits: list[Hit]) -> str:
+    """Turn "[S4]" / "(S1, S3)" in the answer into the legal citations they stand for."""
+
+    def repl(m: re.Match) -> str:
+        cites = []
+        for sid in re.findall(r"S(\d+)", m.group(1), flags=re.IGNORECASE):
+            i = int(sid) - 1
+            if 0 <= i < len(hits) and hits[i].citation not in cites:
+                cites.append(hits[i].citation)
+        return f"({'; '.join(cites)})" if cites else ""
+
+    return re.sub(r"\s+([.,;])", r"\1", SOURCE_REF_RE.sub(repl, text)).strip()
+
+
 class Answerer:
     def __init__(self, retriever: HybridRetriever | None = None, llm: LLM | None = None, k: int = 8):
         self.retriever = retriever or make_retriever()
@@ -94,7 +112,8 @@ class Answerer:
         if status in {"answered", "partial"} and not good:
             status = "uncited"  # a claim without a valid source is not accepted as an answer
         citations = list(dict.fromkeys(hits[int(s[1:]) - 1].citation for s in good))
-        return Answer(question, status, str(data.get("answer", "")).strip(), citations, good, bad,
+        text = replace_source_ids(str(data.get("answer", "")), hits)
+        return Answer(question, status, text, citations, good, bad,
                       context=hits, model=self.llm.name)
 
 
