@@ -24,3 +24,6 @@ correct refusal on `partial_or_refuse` items.
 
 - 2026-11-30: q004 sources completed with LC 214/2025, art. 344 (2027–2028 IBS rates), found while reviewing
   retrieval misses and verified against the legal text.
+- 2026-12-16: q004 sources completed with LC 214/2025 arts. 342, 501 (amending LC 87/1996, the ICMS law) and
+  508 (amending LC 116/2003, the ISS law), which implement the 2029–2032 ICMS/ISS reduction. Found while
+  analysing a retrieval miss; verified against the legal text.

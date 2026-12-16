@@ -32,6 +32,15 @@ GLOSSARY = {
     "credito": "creditos apropriar",
     "aliquota zero": "reduzidas a zero",
     "transicao": "transicao 2027 2029 2033",
+    "aliquota padrao": "aliquota de referencia",
+    # The Constitution names the old taxes by article, not by acronym:
+    # ICMS = art. 155, II; ISS = art. 156, III; IPI = art. 153, IV;
+    # PIS/Cofins = art. 195, I, "b", and IV, and art. 239.
+    "icms": "155 ii imposto estadual lei complementar 87",
+    "iss": "156 iii imposto municipal lei complementar 116",
+    "ipi": "153 iv",
+    "pis": "239 195",
+    "cofins": "195 iv",
 }
 
 TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*|[a-z]+")

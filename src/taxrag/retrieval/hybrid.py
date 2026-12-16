@@ -7,6 +7,7 @@ calibrate BM25 scores against cosine similarities: score = sum(1 / (k + rank)).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,13 +49,18 @@ def rrf(rankings: dict[str, list[int]], k: int = 60) -> list[tuple[int, float, l
     return sorted(((i, s, via[i]) for i, s in scores.items()), key=lambda x: -x[1])
 
 
-REFORM_TARGETS = {"Constituição Federal", "Ato das Disposições Constitucionais Transitórias"}
+# Amended laws that are central to the reform: the Constitution and ADCT, and the laws
+# of the taxes being phased out (ICMS: LC 87/1996 "Lei Kandir"; ISS: LC 116/2003).
+REFORM_TARGETS = re.compile(
+    r"Constituição Federal|Ato das Disposições Constitucionais Transitórias"
+    r"|Lei Complementar nº 87, de 13 de setembro de 1996|Lei Complementar nº 116, de 31 de julho de 2003"
+)
 
 
 def prior(chunk: dict) -> float:
-    """Amendments the reform makes to unrelated laws (PIS/Cofins withholding, Simples
-    tables, ...) rarely answer questions about the reform itself: rank them lower."""
-    if chunk.get("amends_article") and chunk.get("amends") not in REFORM_TARGETS:
+    """Amendments the reform makes to other, peripheral laws (PIS/Cofins withholding,
+    Simples tables, ...) rarely answer questions about the reform itself: rank them lower."""
+    if chunk.get("amends_article") and not REFORM_TARGETS.search(chunk.get("amends", "")):
         return 0.5
     return 1.0
 
