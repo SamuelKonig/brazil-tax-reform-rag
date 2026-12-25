@@ -42,7 +42,9 @@ class RateLimited(RuntimeError):
 
 
 def with_retries(fn, attempts: int = 5, base_wait: float = 8.0):
-    """Free tiers answer 429 when the per-minute quota is hit: wait and retry."""
+    """Free tiers answer 429 when the per-minute quota is hit: wait and retry.
+    LLM_MAX_ATTEMPTS caps the attempts where a caller is waiting (the MCP server sets it)."""
+    attempts = min(attempts, int(env("LLM_MAX_ATTEMPTS") or attempts))
     for i in range(attempts):
         try:
             return fn()
