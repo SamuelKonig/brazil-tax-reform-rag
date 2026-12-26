@@ -23,6 +23,7 @@ Brazil is replacing PIS, COFINS, ICMS, ISS and part of IPI with a dual VAT (IBS 
 - [x] **Answer evaluation**: answered rate, citation validity and hit, correctness and groundedness (LLM judge), trap handling
 - [ ] First results with Gemini (free tier), dense retrieval and a cross-encoder reranker
 - [ ] Corpus v2: NF-e technical notes and the author's SAP MM notes
+- [x] **MCP server**: search, exact lookup and cited answers as tools for any MCP client
 - [ ] FastAPI service and a simple UI
 
 ## Retrieval design
@@ -73,6 +74,28 @@ python -m taxrag.eval_answers --sleep 6     # full evaluation; results saved in 
 The judge in `eval_answers` is an LLM (same provider unless `--judge-provider` is set). It is a fast proxy
 with a known self-preference bias, so its verdicts are saved next to each answer for manual review.
 
+## MCP server
+
+| Tool | What it returns | Calls an LLM |
+|---|---|---|
+| `search_provisions` | ranked provisions with text, citation and source URL | no* |
+| `get_provision` | full text of a named provision ("art. 31 da LC 214") | no |
+| `ask_tax_reform` | written answer with status and validated citations | yes (`LLM_PROVIDER`) |
+
+\* With a hosted `EMBEDDINGS` backend, the query is sent to that provider to be embedded.
+
+```bash
+pip install -e ".[mcp]"
+# optional: build the embeddings once; until then the server uses lexical search and says so
+python -m taxrag.eval_retrieval --dense gemini:gemini-embedding-001
+
+# register in Claude Code (use the venv's Python, with its full path)
+claude mcp add tax-reform-rag --scope user -- /path/to/.venv/bin/python -m taxrag.mcp_server
+# Windows: C:\path\to\.venv\Scripts\python.exe -m taxrag.mcp_server
+```
+
+Do not send client data in the questions.
+
 ## Project layout
 
 ```
@@ -82,6 +105,7 @@ src/taxrag/retrieval/        # text normalization, BM25, references, dense, hybr
 src/taxrag/eval_retrieval.py # hit@k / MRR against eval/questions.jsonl
 src/taxrag/llm.py            # Gemini (REST, stdlib) / OpenAI / Anthropic behind one interface
 src/taxrag/answer.py         # grounded answers with validated citations
+src/taxrag/mcp_server.py     # MCP server (stdio) with three read-only tools
 src/taxrag/eval_answers.py   # end-to-end answer evaluation with an LLM judge
 data/raw/                    # official texts (public domain), versioned
 notes/                       # original domain notes on SAP procurement impact
