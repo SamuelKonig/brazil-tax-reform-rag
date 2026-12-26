@@ -112,6 +112,7 @@ def test_stdio_process():
             return tools, out
 
     tools, out = asyncio.run(go())
-    assert set(tools) == {"search_provisions", "get_provision", "ask_tax_reform"}
+    assert set(tools) == {"search_provisions", "get_provision", "ask_tax_reform",
+                          "search_official_base", "get_official_item", "list_deadlines"}
     assert all(t.annotations.read_only_hint for t in tools.values())
     assert "Ficam instituídos" in out.structured_content["provisions"][0]["text"]

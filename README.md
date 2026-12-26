@@ -24,6 +24,7 @@ Brazil is replacing PIS, COFINS, ICMS, ISS and part of IPI with a dual VAT (IBS 
 - [ ] First results with Gemini (free tier), dense retrieval and a cross-encoder reranker
 - [ ] Corpus v2: NF-e technical notes and the author's SAP MM notes
 - [x] **MCP server**: search, exact lookup and cited answers as tools for any MCP client
+- [x] **Official base**: technical notes, acts, SAP Notes and deadlines kept up to date by a separate monitoring agent
 - [ ] FastAPI service and a simple UI
 
 ## Retrieval design
@@ -81,6 +82,13 @@ with a known self-preference bias, so its verdicts are saved next to each answer
 | `search_provisions` | ranked provisions with text, citation and source URL | no* |
 | `get_provision` | full text of a named provision ("art. 31 da LC 214") | no |
 | `ask_tax_reform` | written answer with status and validated citations | yes (`LLM_PROVIDER`) |
+| `search_official_base` | technical notes, acts, SAP Notes and agenda items on a topic | no |
+| `get_official_item` | current version, dates and link of a named document | no |
+| `list_deadlines` | agenda between two dates | no |
+
+The last three read the **official base**: three JSON files with public data, kept by a separate
+monitoring agent in a synced folder. Set `OFFICIAL_BASE_DIR` in `.env` to use them. The files are not
+part of this repository. They are reloaded when they change, and every answer carries the date of the data.
 
 \* With a hosted `EMBEDDINGS` backend, the query is sent to that provider to be embedded.
 
@@ -105,7 +113,8 @@ src/taxrag/retrieval/        # text normalization, BM25, references, dense, hybr
 src/taxrag/eval_retrieval.py # hit@k / MRR against eval/questions.jsonl
 src/taxrag/llm.py            # Gemini (REST, stdlib) / OpenAI / Anthropic behind one interface
 src/taxrag/answer.py         # grounded answers with validated citations
-src/taxrag/mcp_server.py     # MCP server (stdio) with three read-only tools
+src/taxrag/mcp_server.py     # MCP server (stdio), read-only tools
+src/taxrag/official_base.py  # reader for the daily-updated public data
 src/taxrag/eval_answers.py   # end-to-end answer evaluation with an LLM judge
 data/raw/                    # official texts (public domain), versioned
 notes/                       # original domain notes on SAP procurement impact
