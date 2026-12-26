@@ -50,7 +50,8 @@ INSTRUCTIONS = """Brazilian consumption tax reform (IBS, CBS, IS). Two sources:
 
 1. Legislation, LC 214/2025 and EC 132/2023: get_provision when the article is known,
    search_provisions otherwise. Cite the `citation` field.
-2. Official base, updated daily: technical notes (NT, IT), joint acts, SAP Notes and deadlines.
+2. Official base, updated daily: technical notes (NT, IT), joint acts, bills, court cases,
+   SAP Notes, deadlines and explanations by topic (summaries, not the official text).
    get_official_item when the document is known, list_deadlines for dates, search_official_base
    otherwise. Cite the document, its link and always the `base_date`; repeat any warning.
 
@@ -207,18 +208,22 @@ def create_server(
     @server.tool(annotations=local)
     def search_official_base(
         query: Question,
-        kind: Literal["technical_note", "technical_report", "act", "sap_note", "agenda"] | None = None,
+        kind: Literal[
+            "technical_note", "technical_report", "act", "bill", "court_case", "sap_rcm", "sap_note", "topic", "agenda"
+        ] | None = None,
         k: Annotated[int, Field(ge=1, le=30)] = 10,
     ) -> dict[str, Any]:
         """Search the daily-updated base by topic: technical notes (NT), reports (IT), joint acts,
-        SAP Notes (number, version and title only) and agenda items. Results are candidates."""
+        bills, court cases (STF), SAP regulatory entries (RCM), SAP Notes (number, version and title only),
+        explanations by topic and agenda items. Results are candidates."""
         refresh()
-        return {**official.status(), "results": [r.to_dict() for r in official.search(query, kind, k)]}
+        return {**official.status(), "results": [r.to_dict(max_text=1500) for r in official.search(query, kind, k)]}
 
     @server.tool(annotations=local)
     def get_official_item(reference: Question) -> dict[str, Any]:
         """Current version, dates and link of a named document, plus the agenda items about it.
-        Examples: "NT 2025.002", "IT 2025.002", "Ato Conjunto nº 15", "ATC nº 17", "3838711"."""
+        Examples: "NT 2025.002", "IT 2025.002", "Ato Conjunto nº 15", "ATC nº 17", "ADI 8053",
+        "PLP 321/2026", "GSREQAMER-7805", "3838711", or a topic id returned by the search."""
         refresh()
         documents, agenda = official.lookup(reference)
         return {

@@ -1,11 +1,16 @@
 """Reader for the "official base": what changes daily and is not in the law.
 
-A separate monitoring agent keeps three JSON files in a folder (OFFICIAL_BASE_DIR), with
+A separate monitoring agent keeps these JSON files in a folder (OFFICIAL_BASE_DIR), with
 public data only:
 
-    dados-publicos.json       technical notes (NT), reports (IT), joint acts, SAP Notes
+    dados-publicos.json       technical notes (NT), reports (IT), joint acts, bills, court cases,
+                              SAP regulatory entries (RCM) and SAP Notes
     agenda.json               deadlines and SAP deliveries, with links and required action
     catalogo-notas-sap.json   catalogue of tax reform SAP Notes by area
+    conhecimento.json         explanations by topic (optional)
+
+Google Drive for desktop may save a file as "agenda (1).json" when the old and the new version
+coexist for a moment, so the newest of those names is used.
 
 This module only reads. Files are reloaded when they change. While a sync is replacing
 them, the last good version keeps being served, with a warning.
@@ -23,8 +28,13 @@ from typing import Any
 from .retrieval.bm25 import BM25Index
 from .retrieval.text import expand_query, fold, tokenize
 
-FILES = {"data": "dados-publicos.json", "agenda": "agenda.json", "catalog": "catalogo-notas-sap.json"}
-SECTIONS = {"notas_tecnicas": "technical_note", "informes_tecnicos": "technical_report", "atos": "act"}
+FILES = {"data": "dados-publicos", "agenda": "agenda", "catalog": "catalogo-notas-sap", "topics": "conhecimento"}
+OPTIONAL = {"topics"}
+SECTIONS = {
+    "notas_tecnicas": "technical_note", "informes_tecnicos": "technical_report", "atos": "act",
+    "projetos_de_lei": "bill", "stf": "court_case", "rcm_sap": "sap_rcm",
+}
+TITLE_KEYS = ("titulo", "objeto", "ementa", "pedido")
 STALE_AFTER_DAYS = 3
 
 SAP_NOTE_RE = re.compile(r"\b\d{7}\b")
@@ -40,14 +50,18 @@ class BaseUnavailable(RuntimeError):
 
 @dataclass
 class Record:
-    kind: str  # technical_note | technical_report | act | sap_note | agenda
+    kind: str  # a value of SECTIONS, or topic | sap_note | agenda
     ref: str
     title: str
     data: dict[str, Any]
     text: str = field(repr=False, default="")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"kind": self.kind, "ref": self.ref, "title": self.title, **self.data}
+    def to_dict(self, max_text: int | None = None) -> dict[str, Any]:
+        out = {"kind": self.kind, "ref": self.ref, "title": self.title, **self.data}
+        text = out.get("texto", "")
+        if max_text and len(text) > max_text:
+            out["texto"] = text[:max_text] + f" [...] (get_official_item '{self.ref}' returns it all)"
+        return out
 
 
 def flatten(value: Any) -> str:
@@ -71,19 +85,34 @@ def ref_tokens(text: str) -> set[str]:
     return {t.lstrip("0") or t if t.isdigit() else t for t in tokens} - NOISE
 
 
+def newest(folder: Path, stem: str) -> Path:
+    """`stem.json` or `stem (N).json`, whichever was modified last."""
+    name = re.compile(rf"{re.escape(stem)}(?: \(\d+\))?\.json")
+    found = [p for p in folder.iterdir() if name.fullmatch(p.name)]
+    if not found:
+        raise FileNotFoundError(f"{stem}.json not found")
+    return max(found, key=lambda p: p.stat().st_mtime_ns)
+
+
 def build_records(raw: dict[str, dict]) -> list[Record]:
     records = []
     for section, kind in SECTIONS.items():
         for ref, item in raw["data"].get(section, {}).items():
             data = dict(item)
-            title = data.pop("titulo", "") or data.pop("objeto", "")
-            records.append(Record(kind, ref, title, data))
+            key = next((k for k in TITLE_KEYS if k in data), None)
+            records.append(Record(kind, ref, data.pop(key) if key else "", data))
+
+    for topic in raw.get("topics", {}).get("secoes", []):
+        records.append(Record("topic", topic["id"], topic["titulo"], {"texto": topic["texto"]}))
 
     notes: dict[str, dict] = {}
     for n in raw["catalog"]["notas"]:
         notes[n["n"]] = {"titulo": n["t"], "componente": n["c"], "area": n["g"]}
     for number, item in raw["data"].get("notas_sap", {}).items():
-        notes[number] = {**notes.get(number, {}), **item}
+        known = notes.get(number, {})
+        notes[number] = {**known, **item}
+        if known and known["titulo"] != item.get("titulo"):
+            notes[number]["assunto"] = known["titulo"]  # the catalogue may describe it in other words
     for number, item in notes.items():
         data = dict(item)
         title = data.pop("titulo", "")
@@ -113,9 +142,15 @@ class OfficialBase:
     def refresh(self) -> None:
         if self.folder is None:
             raise BaseUnavailable("OFFICIAL_BASE_DIR is not set in .env, so the official base is not available.")
-        paths = {k: self.folder / name for k, name in FILES.items()}
         try:
-            signature = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in paths.values())
+            paths = {}
+            for key, stem in FILES.items():
+                try:
+                    paths[key] = newest(self.folder, stem)
+                except FileNotFoundError:
+                    if key not in OPTIONAL or not self.folder.is_dir():
+                        raise
+            signature = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in paths.values())
             if signature == self.signature:
                 self.warning = ""
                 return
@@ -157,10 +192,14 @@ class OfficialBase:
             docs = [r for r in self.records if r.kind == "sap_note" and r.ref in numbers]
             agenda = [r for r in self.records if r.kind == "agenda" and numbers & set(SAP_NOTE_RE.findall(f"{r.ref} {r.text}"))]
             return docs, agenda
+        exact = [r for r in self.records if r.kind == "topic" and r.ref == reference.strip().lower()]
+        if exact:
+            return exact, []
         wanted = ref_tokens(reference)
         if not any(t[0].isdigit() for t in wanted):
             return [], []
-        docs = [r for r in self.records if r.kind not in {"agenda", "sap_note"} and wanted <= ref_tokens(r.ref)]
+        docs = [r for r in self.records if r.kind not in {"agenda", "sap_note", "topic"} and wanted <= ref_tokens(r.ref)]
+        docs += [r for r in self.records if r.kind == "topic" and wanted <= ref_tokens(r.title)]
         agenda = [r for r in self.records if r.kind == "agenda" and wanted <= ref_tokens(r.ref)]
         return docs, agenda
 

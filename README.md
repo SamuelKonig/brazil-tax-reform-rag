@@ -86,7 +86,7 @@ with a known self-preference bias, so its verdicts are saved next to each answer
 | `get_official_item` | current version, dates and link of a named document | no |
 | `list_deadlines` | agenda between two dates | no |
 
-The last three read the **official base**: three JSON files with public data, kept by a separate
+The last three read the **official base**: JSON files with public data, kept by a separate
 monitoring agent in a synced folder. Set `OFFICIAL_BASE_DIR` in `.env` to use them. The files are not
 part of this repository. They are reloaded when they change, and every answer carries the date of the data.
 
