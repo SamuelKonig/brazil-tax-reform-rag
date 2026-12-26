@@ -24,6 +24,9 @@ DATA = {
     "atos": {"ATC RFB/CGIBS nº 15": {"objeto": "Aprova o DANFSe"},
              "Ato Conjunto RFB/CGIBS nº 15": {"objeto": "Recolhimento em duas parcelas"},
              "Ato Conjunto RFB/CGIBS nº 5": {"objeto": "Outro assunto"}},
+    "stf": {"ADI 9001": {"relator": "Fulana", "pedido": "Adiar a etapa", "decisoes": {"2030-01-05": "Liminar negada"}}},
+    "projetos_de_lei": {"PLP 45/2030": {"ementa": "Altera créditos"}},
+    "secao_futura": {"X": 1},
     "notas_sap": {"3900001": {"titulo": "CBS in RVABRA", "versao": 2, "na_nota_lider": True}},
 }
 AGENDA = {"posicao": "2030-01-10", "itens": [
@@ -35,9 +38,13 @@ AGENDA = {"posicao": "2030-01-10", "itens": [
     {"data": "", "tipo": "Sem data", "item": "Item sem data", "status": "", "links": []},
 ]}
 CATALOG = {"posicao": "2030-01-10", "notas": [
-    {"n": "3900001", "c": "FI-LOC-SD-BR", "a": "SD", "t": "CBS in RVABRA", "g": "SD · vendas"},
+    {"n": "3900001", "c": "FI-LOC-SD-BR", "a": "SD", "t": "CBS em vendas", "g": "SD · vendas"},
     {"n": "3900002", "c": "FI-LOC-MM-BR", "a": "MM", "t": "IBS in TAXBRA", "g": "MM · compras"},
 ]}
+
+
+TOPICS = {"posicao": "2030-01-10", "secoes": [
+    {"id": "nt-2030-002", "titulo": "NT 2030.002 explicada", "tags": [], "texto": "Resumo do leiaute. " * 200}]}
 
 
 def write(folder, name, content, stamp=None):
@@ -51,7 +58,8 @@ def write(folder, name, content, stamp=None):
 def folder(tmp_path):
     path = tmp_path / "00 Base oficial – Tributária"  # spaces and accents, as in the real folder
     path.mkdir()
-    for name, content in (("dados-publicos.json", DATA), ("agenda.json", AGENDA), ("catalogo-notas-sap.json", CATALOG)):
+    for name, content in (("dados-publicos.json", DATA), ("agenda.json", AGENDA), ("catalogo-notas-sap.json", CATALOG),
+                          ("conhecimento.json", TOPICS)):
         write(path, name, content)
     return path
 
@@ -64,8 +72,11 @@ def base(folder):
 
 
 @pytest.mark.parametrize("reference, expected", [
-    ("NT 2030.002", ["NT 2030.002"]),
-    ("Nota Técnica 2030.002", ["NT 2030.002"]),
+    ("NT 2030.002", ["NT 2030.002", "nt-2030-002"]),
+    ("Nota Técnica 2030.002", ["NT 2030.002", "nt-2030-002"]),
+    ("nt-2030-002", ["nt-2030-002"]),
+    ("ADI 9001", ["ADI 9001"]),
+    ("PLP 45", ["PLP 45/2030"]),
     ("IT 2030.002", ["IT 2030.002"]),
     ("Ato Conjunto nº 15", ["Ato Conjunto RFB/CGIBS nº 15"]),
     ("Ato Técnico Conjunto nº 15", ["ATC RFB/CGIBS nº 15"]),
@@ -91,7 +102,7 @@ def test_dates_and_ranges_in_agenda_titles(base):
 
 def test_sap_note_merges_catalogue_and_version(base):
     note = base.lookup("3900001")[0][0].to_dict()
-    assert note["versao"] == 2 and note["area"] == "SD · vendas" and note["link"].endswith("/3900001")
+    assert note["versao"] == 2 and note["area"] == "SD · vendas" and note["assunto"] == "CBS em vendas" and note["link"].endswith("/3900001")
 
 
 def test_search_and_kind_filter(base):
@@ -121,6 +132,24 @@ def test_reload_and_last_good_version(folder, base):
     write(folder, "agenda.json", AGENDA, stamp=2_000_000_200)
     base.refresh()
     assert base.status(date(2030, 1, 10))["warnings"] == []
+
+
+def test_names_given_by_drive_for_desktop(folder, base):
+    (folder / "agenda.json").rename(folder / "agenda (1).json")
+    write(folder, "agenda (antigo 2030-01-09 16h).json", {**AGENDA, "posicao": "2030-01-09"}, stamp=2_100_000_000)
+    base.refresh()
+    assert base.warning == "" and base.dates["agenda"] == "2030-01-10"  # archived names are ignored
+    write(folder, "agenda.json", {**AGENDA, "posicao": "2030-01-12"}, stamp=2_000_000_000)
+    base.refresh()
+    assert base.dates["agenda"] == "2030-01-12"  # the newest wins
+
+
+def test_topics_are_optional_and_shortened_in_search(folder, base):
+    topic = base.search("resumo do leiaute", kind="topic")[0]
+    assert len(topic.to_dict(max_text=100)["texto"]) < 200 < len(topic.to_dict()["texto"])
+    (folder / "conhecimento.json").unlink()
+    base.refresh()
+    assert base.warning == "" and not any(r.kind == "topic" for r in base.records)
 
 
 def test_stale_base_is_flagged(base):
