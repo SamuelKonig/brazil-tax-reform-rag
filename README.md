@@ -25,6 +25,7 @@ Brazil is replacing PIS, COFINS, ICMS, ISS and part of IPI with a dual VAT (IBS 
 - [ ] Corpus v2: NF-e technical notes and the author's SAP MM notes
 - [x] **MCP server**: search, exact lookup and cited answers as tools for any MCP client
 - [x] **Official base**: technical notes, acts, SAP Notes and deadlines kept up to date by a separate monitoring agent
+- [x] **Technical notes**: validation rules and fields of NT 2025.002 read from the official PDF
 - [ ] FastAPI service and a simple UI
 
 ## Retrieval design
@@ -85,10 +86,19 @@ with a known self-preference bias, so its verdicts are saved next to each answer
 | `search_official_base` | technical notes, acts, SAP Notes and agenda items on a topic | no |
 | `get_official_item` | current version, dates and link of a named document | no |
 | `list_deadlines` | agenda between two dates | no |
+| `get_note_item` | validation rule, layout field or rejection number of a technical note, with page | no |
+| `search_note` | rules, fields and text of a technical note on a topic | no |
 
-The last three read the **official base**: JSON files with public data, kept by a separate
+The next three read the **official base**: JSON files with public data, kept by a separate
 monitoring agent in a synced folder. Set `OFFICIAL_BASE_DIR` in `.env` to use them. The files are not
 part of this repository. They are reloaded when they change, and every answer carries the date of the data.
+
+The last two read the **technical notes** from a folder of official PDFs (`TECH_NOTES_DIR`). Only NT 2025.002
+is supported so far, because each layout is checked before it is trusted. Two details matter:
+
+- Deleted rules stay in the PDF, struck through. The strike is a line drawn over the letters, not a text
+  attribute, so a plain extraction would present them as valid. They are detected by position and kept apart.
+- The newest version in the folder is used. It is indexed once, in the background, and cached.
 
 \* With a hosted `EMBEDDINGS` backend, the query is sent to that provider to be embedded.
 
@@ -114,6 +124,8 @@ src/taxrag/eval_retrieval.py # hit@k / MRR against eval/questions.jsonl
 src/taxrag/llm.py            # Gemini (REST, stdlib) / OpenAI / Anthropic behind one interface
 src/taxrag/answer.py         # grounded answers with validated citations
 src/taxrag/mcp_server.py     # MCP server (stdio), read-only tools
+src/taxrag/technical_note.py # NT parser: rules, fields and struck-through text
+src/taxrag/note_library.py   # newest version of each note, background indexing, cache
 src/taxrag/official_base.py  # reader for the daily-updated public data
 src/taxrag/eval_answers.py   # end-to-end answer evaluation with an LLM judge
 data/raw/                    # official texts (public domain), versioned

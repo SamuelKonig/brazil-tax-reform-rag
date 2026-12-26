@@ -13,6 +13,11 @@ No LLM and no embeddings are used here, so nothing leaves the machine:
     get_official_item     a named document ("NT 2025.002", "Ato Conjunto nº 15", "3838711")
     list_deadlines        agenda between two dates
 
+and over the PDFs of the technical notes (TECH_NOTES_DIR, optional), also without an LLM:
+
+    get_note_item         validation rule, field or rejection number, with page
+    search_note           rules, fields and text on a topic
+
 An orchestrator that is itself an LLM usually does not need ask_tax_reform: it reads the
 sources and writes the answer. ask_tax_reform keeps the project's own guarantees
 (status, citation check) when a self-contained answer is wanted.
@@ -37,6 +42,7 @@ from pydantic import Field
 from .answer import Answerer
 from .config import env
 from .llm import LLM, make_llm
+from .note_library import SUPPORTED, Note, NoteLibrary, NoteUnavailable
 from .official_base import BaseUnavailable, OfficialBase
 from .retrieval import Hit, HybridRetriever, load_chunks
 from .retrieval.references import find_references, lookup
@@ -46,7 +52,7 @@ log = logging.getLogger("taxrag.mcp")  # logging goes to stderr; stdout carries 
 MAX_PROVISION_CHARS = 40_000
 MAX_DEADLINES = 60
 
-INSTRUCTIONS = """Brazilian consumption tax reform (IBS, CBS, IS). Two sources:
+INSTRUCTIONS = """Brazilian consumption tax reform (IBS, CBS, IS). Three sources:
 
 1. Legislation, LC 214/2025 and EC 132/2023: get_provision when the article is known,
    search_provisions otherwise. Cite the `citation` field.
@@ -54,6 +60,9 @@ INSTRUCTIONS = """Brazilian consumption tax reform (IBS, CBS, IS). Two sources:
    SAP Notes, deadlines and explanations by topic (summaries, not the official text).
    get_official_item when the document is known, list_deadlines for dates, search_official_base
    otherwise. Cite the document, its link and always the `base_date`; repeat any warning.
+3. Text of the technical notes, from the official PDF: get_note_item for a validation rule, a field or a
+   rejection number, search_note otherwise. Quote exceptions in full and cite the `citation` field.
+   Items with status "removed", and anything in `removed_text`, are no longer valid: say so.
 
 Dates and rates: the text of the law does not show court decisions or later acts. Check the
 official base before stating when something takes effect or which rate applies.
@@ -137,6 +146,7 @@ def create_server(
     retriever: SafeRetriever,
     llm_factory: Callable[[], LLM] = make_llm,
     base: OfficialBase | None = None,
+    library: NoteLibrary | None = None,
 ) -> MCPServer:
     server = MCPServer("brazil-tax-reform-rag", instructions=INSTRUCTIONS)
     local = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -253,13 +263,61 @@ def create_server(
         note = f"Showing {len(shown)} of {len(found)}: narrow the dates." if len(found) > len(shown) else ""
         return {**official.status(), "total": len(found), "note": note, "deadlines": shown}
 
+    notes = library or NoteLibrary("")
+
+    def open_note(number: str) -> tuple[Note, dict[str, Any]]:
+        try:
+            note, warnings = notes.get(number)
+        except NoteUnavailable as exc:
+            raise ToolError(str(exc)) from exc
+        try:
+            official.refresh()
+            known = [r.data.get("versao") for r in official.lookup(f"NT {number}")[0] if r.ref == f"NT {number}"]
+            if known and known[0] != note.version:
+                warnings = [*warnings, f"The official base lists v{known[0]}; this is the text of v{note.version}."]
+        except BaseUnavailable:
+            pass  # the base is optional
+        return note, {"technical_note": f"NT {number}", "version": note.version, "warnings": warnings}
+
+    @server.tool(annotations=local)
+    def get_note_item(reference: Question, note: str = SUPPORTED[0]) -> dict[str, Any]:
+        """Full text of a validation rule ("UB56-20"), a layout field by name or id ("vBCIBSCBS", "W35"),
+        or the rules behind a rejection number ("1037"), from the official PDF, with page.
+        `removed_text` holds deleted passages: they are no longer valid."""
+        opened, head = open_note(note)
+        found = opened.lookup(reference)
+        fields = [i for i in found if i.kind == "field" and i.data.get("tag")]
+        about = {i.data["tag"]: opened.rules_about(i.data["tag"]) for i in fields}
+        missing = "" if found else "Not in this note. It may belong to another note or to the base layout (MOC)."
+        return {**head, "note": missing, "total": len(found), "items": [opened.to_dict(i) for i in found[:20]],
+                "rules_that_mention": {tag: rules[:40] for tag, rules in about.items() if rules}}
+
+    @server.tool(annotations=local)
+    def search_note(
+        query: Question,
+        note: str = SUPPORTED[0],
+        kind: Literal["rule", "field", "text"] | None = None,
+        k: Annotated[int, Field(ge=1, le=20)] = 8,
+    ) -> dict[str, Any]:
+        """Search the rules, fields and text of a technical note by topic. Long texts are shortened:
+        get_note_item returns them in full."""
+        opened, head = open_note(note)
+        return {**head, "results": [opened.to_dict(i, max_text=1200) for i in opened.search(query, kind, k)]}
+
     return server
 
 
 def main() -> None:
     # Waiting minutes for quota is fine in a batch evaluation, not inside a tool call.
     os.environ.setdefault("LLM_MAX_ATTEMPTS", "2")
-    create_server(load_retriever(), base=OfficialBase(env("OFFICIAL_BASE_DIR"))).run("stdio")
+    library = NoteLibrary(env("TECH_NOTES_DIR"))
+    for number in SUPPORTED:
+        try:
+            library.prepare(number)  # in the background, so the first question does not wait
+        except NoteUnavailable as exc:
+            log.warning("%s", exc)
+    base = OfficialBase(env("OFFICIAL_BASE_DIR"))
+    create_server(load_retriever(), base=base, library=library).run("stdio")
 
 
 if __name__ == "__main__":
